@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self';">
+  <meta name="theme-color" content="#09090b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Inbox">
+  <title>Inbox — Офлайн Туду</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="./icon-192.svg">
+  <link rel="apple-touch-icon" href="./icon-192.svg">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <!-- Optional PIN Lock Screen -->
+  <div id="lockScreen" class="lock-overlay hidden" aria-modal="true" role="dialog">
+    <div class="lock-card">
+      <div class="lock-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+          <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+        </svg>
+      </div>
+      <h2>Введи PIN-код</h2>
+      <p class="lock-sub">Усі задачі зберігаються лише на цьому пристрої.</p>
+      <form id="unlockForm" autocomplete="off">
+        <input id="unlockInput" type="password" inputmode="numeric" maxlength="12" placeholder="••••" autofocus>
+        <div id="unlockError" class="form-error" role="alert"></div>
+        <button type="submit" class="btn btn-primary btn-full">Розблокувати</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <!-- Desktop Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.5l4.2 4.2L19 7"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Inbox</div>
+          <div class="brand-tag" id="connectionBadge">
+            <span class="dot dot-local"></span> Лише локально
+          </div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Списки задач">
+        <button class="nav-item active" data-bucket="inbox">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+          <span>Вхідні</span>
+          <span class="nav-count" data-count="inbox">0</span>
+        </button>
+        <button class="nav-item" data-bucket="today">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path></svg>
+          <span>Сьогодні</span>
+          <span class="nav-count" data-count="today">0</span>
+        </button>
+        <button class="nav-item" data-bucket="later">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2.5"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+          <span>Потім</span>
+          <span class="nav-count" data-count="later">0</span>
+        </button>
+        <button class="nav-item" data-bucket="done">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+          <span>Готово</span>
+          <span class="nav-count" data-count="done">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="openSettingsDesktop" class="btn-ghost btn-sidebar">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          <span>Безпека й бекапи</span>
+        </button>
+        <div class="storage-mini" id="storageMini">Локальна база активна</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-title-wrap">
+          <h1 id="viewTitle">Вхідні</h1>
+          <span id="viewSubtitle" class="view-subtitle">Скидай усе сюди без роздумів</span>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="search-wrap">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+            <input id="searchInput" type="search" placeholder="Пошук..." autocomplete="off">
+          </div>
+          <button id="openSettingsMobile" class="icon-btn mobile-only" aria-label="Безпека і налаштування">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Warning if opened via file:// -->
+      <div id="insecureNotice" class="notice-banner hidden">
+        <span>Відкрито як локальний файл (`file://`). Для офлайн-встановлення (PWA) і запису мікрофона запускай через `localhost` або HTTPS — деталі в `README.md`.</span>
+      </div>
+
+      <!-- Quick Capture Composer -->
+      <section class="composer" aria-label="Додати задачу">
+        <form id="quickAddForm" class="composer-row" autocomplete="off">
+          <input id="taskTitleInput" type="text" placeholder="Нова задача або ідея..." maxlength="300">
+          <input id="audioFileFallback" type="file" accept="audio/*" capture class="hidden">
+          <button type="button" id="recordBtn" class="icon-btn rec-trigger" title="Записати голосову нотатку" aria-label="Записати аудіо">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg>
+          </button>
+          <button type="submit" id="addTaskBtn" class="btn btn-primary add-btn">Додати</button>
+        </form>
+
+        <!-- Active Audio Recording Bar -->
+        <div id="recordingBar" class="recording-bar hidden" role="status" aria-live="polite">
+          <div class="rec-indicator">
+            <span class="rec-dot"></span>
+            <span id="recTimer">00:00</span>
+            <div class="rec-waves" aria-hidden="true">
+              <span></span><span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+          <div class="rec-actions">
+            <button type="button" id="cancelRecBtn" class="btn btn-ghost btn-sm">Скасувати</button>
+            <button type="button" id="stopRecBtn" class="btn btn-danger btn-sm">Зупинити й додати</button>
+          </div>
+        </div>
+
+        <!-- Attached Audio Preview (before submit) -->
+        <div id="pendingAudioBar" class="pending-audio hidden">
+          <audio id="pendingAudioPlayer" controls preload="metadata"></audio>
+          <button type="button" id="clearPendingAudio" class="icon-btn" aria-label="Прибрати аудіо" title="Прибрати аудіо">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+          </button>
+        </div>
+
+        <div class="filter-pills">
+          <button type="button" class="pill active" data-filter="all">Усі</button>
+          <button type="button" class="pill" data-filter="audio">З аудіо</button>
+          <button type="button" class="pill" data-filter="high">Важливі</button>
+          <span class="shortcut-hint desktop-only">Підказка: <code>N</code> — нова задача</span>
+        </div>
+      </section>
+
+      <!-- Task List -->
+      <section id="taskList" class="task-list" aria-label="Список задач"></section>
+
+      <!-- Empty State -->
+      <div id="emptyState" class="empty-state hidden">
+        <div class="empty-icon">
+          <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M9 12l2 2 4-4"></path></svg>
+        </div>
+        <p id="emptyTitle">Тут поки чисто</p>
+        <span id="emptySub">Натисни «Додати» або запиши голосову — усе збережеться локально.</span>
+      </div>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav mobile-only" aria-label="Навігація">
+    <button class="bottom-item active" data-bucket="inbox">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"></polyline><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path></svg>
+      <span>Вхідні</span>
+      <span class="mobile-badge" data-count="inbox">0</span>
+    </button>
+    <button class="bottom-item" data-bucket="today">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"></path></svg>
+      <span>Сьогодні</span>
+      <span class="mobile-badge" data-count="today">0</span>
+    </button>
+    <button class="bottom-item" data-bucket="later">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2.5"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+      <span>Потім</span>
+      <span class="mobile-badge" data-count="later">0</span>
+    </button>
+    <button class="bottom-item" data-bucket="done">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg>
+      <span>Готово</span>
+      <span class="mobile-badge" data-count="done">0</span>
+    </button>
+  </nav>
+
+  <!-- Edit Task Modal -->
+  <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-backdrop" data-close="editModal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="editModalTitle">Редагувати задачу</h2>
+        <button class="icon-btn" data-close="editModal" aria-label="Закрити">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <form id="editTaskForm" class="modal-body">
+        <label class="field">
+          <span>Назва</span>
+          <input id="editTitle" type="text" required maxlength="300">
+        </label>
+        <label class="field">
+          <span>Нотатки</span>
+          <textarea id="editNotes" rows="4" placeholder="Деталі, посилання, думки..."></textarea>
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Список</span>
+            <select id="editBucket">
+              <option value="inbox">Вхідні</option>
+              <option value="today">Сьогодні</option>
+              <option value="later">Потім</option>
+              <option value="done">Готово</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Пріоритет</span>
+            <select id="editPriority">
+              <option value="normal">Звичайний</option>
+              <option value="high">Важливо</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Дедлайн</span>
+            <input id="editDue" type="date">
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button type="button" id="editDeleteBtn" class="btn btn-danger-ghost">Видалити</button>
+          <div class="modal-foot-right">
+            <button type="button" class="btn btn-ghost" data-close="editModal">Скасувати</button>
+            <button type="submit" class="btn btn-primary">Зберегти</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Security & Backup Modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-backdrop" data-close="settingsModal"></div>
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="settingsModalTitle">Безпека й бекапи</h2>
+        <button class="icon-btn" data-close="settingsModal" aria-label="Закрити">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+        </button>
+      </div>
+      <div class="modal-body settings-stack">
+        <div class="status-card">
+          <div class="status-card-title">Статус приватності</div>
+          <p>Нуль серверів, нуль аналітики, нуль зовнішніх запитів. Усі задачі й аудіонотатки лежать виключно в пам'яті цього пристрою (IndexedDB).</p>
+          <div class="storage-detail" id="storageDetail">Розрахунок пам'яті...</div>
+        </div>
+
+        <div class="setting-block">
+          <h3>Захист PIN-кодом (на цьому пристрої)</h3>
+          <p class="muted">Зручно, щоб ніхто випадково не відкрив твої задачі з розблокованого телефона.</p>
+          <div id="pinStatus" class="pin-status"></div>
+          <div class="inline-actions">
+            <input id="newPinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Новий PIN (4–12 цифр)">
+            <button type="button" id="savePinBtn" class="btn btn-primary btn-sm">Увімкнути PIN</button>
+            <button type="button" id="removePinBtn" class="btn btn-ghost btn-sm hidden">Вимкнути</button>
+          </div>
+          <button type="button" id="lockNowBtn" class="btn btn-ghost btn-sm hidden">Заблокувати зараз</button>
+        </div>
+
+        <div class="setting-block">
+          <h3>Зашифрований бекап (AES-256-GCM)</h3>
+          <p class="muted">Ідеально для перенесення між твоїми iPhone та Mac через AirDrop або власне сховище — без пароля файл не прочитати.</p>
+          <input id="backupPassInput" type="password" placeholder="Пароль для шифрування / розшифрування">
+          <div class="inline-actions wrap">
+            <button type="button" id="exportEncBtn" class="btn btn-primary btn-sm">Експорт (зашифровано)</button>
+            <button type="button" id="exportPlainBtn" class="btn btn-ghost btn-sm">Експорт JSON</button>
+            <label class="btn btn-ghost btn-sm file-label">
+              Імпорт бекапу
+              <input id="importBackupInput" type="file" accept=".json,.todobackup,application/json" class="hidden">
+            </label>
+          </div>
+        </div>
+
+        <div class="setting-block danger-zone">
+          <h3>Очистити локальні дані</h3>
+          <p class="muted">Видаляє всі задачі й аудіо з цього пристрою без можливості відновлення (якщо немає бекапу).</p>
+          <button type="button" id="clearAllBtn" class="btn btn-danger-ghost btn-sm">Видалити все</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button type="button" id="toastUndoBtn" class="toast-action hidden">Скасувати</button>
+  </div>
+
+  <script src="./db.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
