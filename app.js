@@ -1,5 +1,5 @@
-/* Offline-First Private To-Do PWA
- * Zero external requests. All tasks & audio blobs stay in IndexedDB.
+/* Offline-First Private To-Do PWA + Optional Private Google Sheets Sync
+ * Audio blobs stay 100% local in IndexedDB.
  */
 
 const BUCKET_META = {
@@ -24,7 +24,10 @@ const state = {
   recStartedAt: 0,
   recCanceled: false,
   undoHandler: null,
-  toastTimer: null
+  toastTimer: null,
+  syncCfg: null, // { url, token, lastSyncAt }
+  isSyncing: false,
+  syncDebounceId: null
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -83,9 +86,13 @@ function revokeActiveAudioUrls() {
   state.activeUrls = [];
 }
 
+function visibleTasks() {
+  return state.tasks.filter((t) => !t.deleted);
+}
+
 function getFilteredTasks() {
   const q = state.search.trim().toLowerCase();
-  return state.tasks
+  return visibleTasks()
     .filter((t) => t.bucket === state.bucket)
     .filter((t) => {
       if (state.filter === 'audio') return Boolean(t.hasAudio && t.audioBlob);
@@ -105,7 +112,7 @@ function getFilteredTasks() {
 
 function updateCounts() {
   const counts = { inbox: 0, today: 0, later: 0, done: 0 };
-  for (const t of state.tasks) {
+  for (const t of visibleTasks()) {
     if (counts[t.bucket] !== undefined) counts[t.bucket]++;
   }
   $$('[data-count]').forEach((el) => {
@@ -120,19 +127,38 @@ function updateCounts() {
 
 async function updateStorageStats() {
   const { usage, quota } = await TodoDB.estimateStorage();
-  const audioCount = state.tasks.filter((t) => t.hasAudio).length;
+  const active = visibleTasks();
+  const audioCount = active.filter((t) => t.hasAudio).length;
   const mini = $('#storageMini');
   const detail = $('#storageDetail');
 
   if (mini) {
     mini.textContent = usage > 0
-      ? `Зайнято: ${formatBytes(usage)} · Задач: ${state.tasks.length}`
-      : `Задач: ${state.tasks.length} · Аудіо: ${audioCount}`;
+      ? `Зайнято: ${formatBytes(usage)} · Задач: ${active.length}`
+      : `Задач: ${active.length} · Аудіо: ${audioCount}`;
   }
   if (detail) {
     const quotaPart = quota > 0 ? ` з доступних ~${formatBytes(quota)}` : '';
-    detail.textContent = `Задач: ${state.tasks.length} · Голосових: ${audioCount} · Локальне сховище: ${formatBytes(usage)}${quotaPart}`;
+    detail.textContent = `Задач: ${active.length} · Голосових: ${audioCount} · Локальне сховище: ${formatBytes(usage)}${quotaPart}`;
   }
+}
+
+function updateConnectionBadge(statusOverride = null) {
+  const badge = $('#connectionBadge');
+  if (!badge) return;
+  if (statusOverride === 'syncing') {
+    badge.innerHTML = '<span class="dot dot-local"></span> Синхронізація...';
+    return;
+  }
+  if (!state.syncCfg || !state.syncCfg.url) {
+    badge.innerHTML = '<span class="dot dot-local"></span> Лише локально';
+    return;
+  }
+  if (!navigator.onLine) {
+    badge.innerHTML = '<span class="dot dot-local"></span> Офлайн · локально';
+    return;
+  }
+  badge.innerHTML = '<span class="dot dot-local"></span> Синк: Google Sheet';
 }
 
 function render() {
@@ -324,6 +350,7 @@ async function addTask({ title, audio = null }) {
     createdAt: now,
     updatedAt: now,
     completedAt: null,
+    deleted: false,
     hasAudio: Boolean(audio),
     audioBlob: audio ? audio.blob : null,
     audioMime: audio ? audio.mime : null,
@@ -334,6 +361,7 @@ async function addTask({ title, audio = null }) {
   state.tasks.unshift(task);
   render();
   showToast(audio ? 'Голосову задачу збережено локально' : 'Задачу додано');
+  scheduleAutoSync();
 }
 
 async function toggleDone(id) {
@@ -353,6 +381,7 @@ async function toggleDone(id) {
   task.updatedAt = Date.now();
   await TodoDB.saveTask(task);
   render();
+  scheduleAutoSync();
 
   showToast(task.bucket === 'done' ? 'Виконано!' : 'Повернуто в список', async () => {
     task.bucket = prevBucket;
@@ -360,6 +389,7 @@ async function toggleDone(id) {
     task.updatedAt = Date.now();
     await TodoDB.saveTask(task);
     render();
+    scheduleAutoSync();
   });
 }
 
@@ -372,11 +402,13 @@ async function moveTask(id, targetBucket) {
   task.updatedAt = Date.now();
   await TodoDB.saveTask(task);
   render();
+  scheduleAutoSync();
   showToast(`Перенесено в «${BUCKET_META[targetBucket].title}»`, async () => {
     task.bucket = prevBucket;
     task.updatedAt = Date.now();
     await TodoDB.saveTask(task);
     render();
+    scheduleAutoSync();
   });
 }
 
@@ -387,19 +419,168 @@ async function togglePriority(id) {
   task.updatedAt = Date.now();
   await TodoDB.saveTask(task);
   render();
+  scheduleAutoSync();
 }
 
 async function deleteTask(id) {
-  const idx = state.tasks.findIndex((t) => t.id === id);
-  if (idx === -1) return;
-  const [removed] = state.tasks.splice(idx, 1);
-  await TodoDB.deleteTask(id);
+  const task = state.tasks.find((t) => t.id === id);
+  if (!task) return;
+  const prevDeleted = Boolean(task.deleted);
+  const prevUpdated = task.updatedAt;
+
+  // Soft-delete tombstone so sync propagates deletion to other devices
+  task.deleted = true;
+  task.updatedAt = Date.now();
+  await TodoDB.saveTask(task);
   render();
+  scheduleAutoSync();
+
   showToast('Задачу видалено', async () => {
-    await TodoDB.saveTask(removed);
-    state.tasks.push(removed);
+    task.deleted = prevDeleted;
+    task.updatedAt = Date.now() > prevUpdated ? Date.now() : prevUpdated + 1;
+    await TodoDB.saveTask(task);
     render();
+    scheduleAutoSync();
   });
+}
+
+// --- Google Sheets Two-Way Sync ---
+function scheduleAutoSync() {
+  if (!state.syncCfg || !state.syncCfg.url || !navigator.onLine) return;
+  if (state.syncDebounceId) clearTimeout(state.syncDebounceId);
+  state.syncDebounceId = setTimeout(() => {
+    syncWithGoogleSheet(true);
+  }, 1200);
+}
+
+async function refreshSyncUI() {
+  const statusEl = $('#syncStatusText');
+  const disconnectBtn = $('#disconnectSyncBtn');
+  const privacyText = $('#privacyStatusText');
+  if (!statusEl) return;
+
+  if (state.syncCfg && state.syncCfg.url) {
+    $('#syncUrlInput').value = state.syncCfg.url;
+    $('#syncTokenInput').value = state.syncCfg.token || '';
+    disconnectBtn.classList.remove('hidden');
+    const last = state.syncCfg.lastSyncAt
+      ? `Остання синхронізація: ${formatRelativeDate(state.syncCfg.lastSyncAt)}`
+      : 'Готово до першої синхронізації';
+    statusEl.textContent = `Підключено · ${last}`;
+    if (privacyText) {
+      privacyText.textContent = 'Текстові задачі синхронізуються лише з твоїм Google Sheet за секретним токеном. Аудіонотатки завжди лишаються локально на пристрої.';
+    }
+  } else {
+    $('#syncUrlInput').value = '';
+    $('#syncTokenInput').value = '';
+    disconnectBtn.classList.add('hidden');
+    statusEl.textContent = 'Не підключено';
+    if (privacyText) {
+      privacyText.textContent = 'Усі аудіонотатки завжди лежать локально в IndexedDB. За замовчуванням зовнішніх запитів немає.';
+    }
+  }
+  updateConnectionBadge();
+}
+
+async function syncWithGoogleSheet(silent = false) {
+  if (!state.syncCfg || !state.syncCfg.url || !state.syncCfg.token) {
+    if (!silent) showToast('Спочатку налаштуй Google Sheet у «Безпека й синк»');
+    return false;
+  }
+  if (!navigator.onLine) {
+    if (!silent) showToast('Немає інтернету — працюємо офлайн');
+    updateConnectionBadge();
+    return false;
+  }
+  if (state.isSyncing) return false;
+
+  state.isSyncing = true;
+  updateConnectionBadge('syncing');
+
+  try {
+    const payload = {
+      token: state.syncCfg.token,
+      tasks: state.tasks.map((t) => ({
+        id: t.id,
+        title: t.title,
+        notes: t.notes || '',
+        bucket: t.bucket || 'inbox',
+        priority: t.priority || 'normal',
+        dueDate: t.dueDate || '',
+        createdAt: t.createdAt || Date.now(),
+        updatedAt: t.updatedAt || Date.now(),
+        completedAt: t.completedAt || null,
+        deleted: Boolean(t.deleted)
+      }))
+    };
+
+    // text/plain avoids CORS preflight issues with Google Apps Script Web App
+    const res = await fetch(state.syncCfg.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!data || !data.ok || !Array.isArray(data.tasks)) {
+      throw new Error((data && data.error) || 'Sync error');
+    }
+
+    const localMap = new Map(state.tasks.map((t) => [t.id, t]));
+    for (const remote of data.tasks) {
+      if (!remote || !remote.id) continue;
+      const local = localMap.get(remote.id);
+      if (!local) {
+        const created = {
+          id: String(remote.id),
+          title: String(remote.title || ''),
+          notes: String(remote.notes || ''),
+          bucket: String(remote.bucket || 'inbox'),
+          priority: String(remote.priority || 'normal'),
+          dueDate: remote.dueDate ? String(remote.dueDate) : '',
+          createdAt: Number(remote.createdAt) || Date.now(),
+          updatedAt: Number(remote.updatedAt) || Date.now(),
+          completedAt: remote.completedAt ? Number(remote.completedAt) : null,
+          deleted: Boolean(remote.deleted),
+          hasAudio: false,
+          audioBlob: null,
+          audioMime: null,
+          audioDuration: 0
+        };
+        await TodoDB.saveTask(created);
+        localMap.set(created.id, created);
+      } else if ((Number(remote.updatedAt) || 0) >= (Number(local.updatedAt) || 0)) {
+        // Keep local audio blob intact!
+        local.title = String(remote.title || local.title);
+        local.notes = String(remote.notes || '');
+        local.bucket = String(remote.bucket || 'inbox');
+        local.priority = String(remote.priority || 'normal');
+        local.dueDate = remote.dueDate ? String(remote.dueDate) : '';
+        local.updatedAt = Number(remote.updatedAt) || local.updatedAt;
+        local.completedAt = remote.completedAt ? Number(remote.completedAt) : null;
+        local.deleted = Boolean(remote.deleted);
+        await TodoDB.saveTask(local);
+      }
+    }
+
+    state.tasks = Array.from(localMap.values());
+    state.syncCfg.lastSyncAt = Date.now();
+    await TodoDB.setSetting('sheetSync', state.syncCfg);
+
+    render();
+    refreshSyncUI();
+    if (!silent) showToast('Синхронізовано з Google Sheet');
+    return true;
+  } catch (err) {
+    if (!silent) {
+      showToast('Помилка синку: перевір URL і SECRET_TOKEN');
+    }
+    return false;
+  } finally {
+    state.isSyncing = false;
+    updateConnectionBadge();
+  }
 }
 
 // --- Edit Modal ---
@@ -558,7 +739,7 @@ async function checkInitialLock() {
 // --- Backup Export / Import ---
 async function serializeTasks() {
   const out = [];
-  for (const t of state.tasks) {
+  for (const t of visibleTasks()) {
     const copy = { ...t };
     if (copy.audioBlob instanceof Blob) {
       copy.audioBase64 = await TodoDB.blobToBase64(copy.audioBlob);
@@ -622,7 +803,7 @@ async function importBackup(file) {
     let imported = 0;
     for (const item of parsed.tasks) {
       if (!item || !item.id || !item.title) continue;
-      const task = { ...item };
+      const task = { ...item, deleted: false };
       if (task.audioBase64) {
         task.audioBlob = TodoDB.base64ToBlob(task.audioBase64, task.audioMime || 'audio/mp4');
         delete task.audioBase64;
@@ -633,6 +814,7 @@ async function importBackup(file) {
 
     state.tasks = await TodoDB.getAllTasks();
     render();
+    scheduleAutoSync();
     showToast(`Імпортовано задач: ${imported}`);
   } catch (err) {
     showToast('Не вдалося імпортувати бекап (перевір пароль або файл)');
@@ -719,6 +901,7 @@ function bindEvents() {
     await TodoDB.saveTask(task);
     closeModal('editModal');
     render();
+    scheduleAutoSync();
     showToast('Зміни збережено');
   });
 
@@ -730,14 +913,43 @@ function bindEvents() {
     }
   });
 
+  // Manual sync buttons
+  const handleManualSync = () => syncWithGoogleSheet(false);
+  const syncDesk = $('#syncNowDesktop');
+  const syncMob = $('#syncNowMobile');
+  if (syncDesk) syncDesk.addEventListener('click', handleManualSync);
+  if (syncMob) syncMob.addEventListener('click', handleManualSync);
+
   // Settings modal triggers
   const openSettings = async () => {
     await refreshPinUI();
+    await refreshSyncUI();
     await updateStorageStats();
     $('#settingsModal').classList.remove('hidden');
   };
   $('#openSettingsDesktop').addEventListener('click', openSettings);
   $('#openSettingsMobile').addEventListener('click', openSettings);
+
+  // Save/disconnect Google Sheet sync
+  $('#saveSyncBtn').addEventListener('click', async () => {
+    const url = $('#syncUrlInput').value.trim();
+    const token = $('#syncTokenInput').value.trim();
+    if (!url || !token) {
+      showToast('Введи і Web app URL, і SECRET_TOKEN');
+      return;
+    }
+    state.syncCfg = { url, token, lastSyncAt: null };
+    await TodoDB.setSetting('sheetSync', state.syncCfg);
+    await refreshSyncUI();
+    await syncWithGoogleSheet(false);
+  });
+
+  $('#disconnectSyncBtn').addEventListener('click', async () => {
+    await TodoDB.deleteSetting('sheetSync');
+    state.syncCfg = null;
+    await refreshSyncUI();
+    showToast('Синхронізацію вимкнено — режим лише локально');
+  });
 
   // Close modals
   $$('[data-close]').forEach((el) => {
@@ -809,6 +1021,15 @@ function bindEvents() {
     showToast('Усі локальні дані очищено');
   });
 
+  // Auto-sync when connection returns
+  window.addEventListener('online', () => {
+    updateConnectionBadge();
+    scheduleAutoSync();
+  });
+  window.addEventListener('offline', () => {
+    updateConnectionBadge();
+  });
+
   // Keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -838,9 +1059,15 @@ async function init() {
   TodoDB.requestPersistentStorage();
 
   state.tasks = await TodoDB.getAllTasks();
+  state.syncCfg = await TodoDB.getSetting('sheetSync', null);
   bindEvents();
   render();
+  await refreshSyncUI();
   await checkInitialLock();
+
+  if (state.syncCfg && state.syncCfg.url && navigator.onLine) {
+    syncWithGoogleSheet(true);
+  }
 }
 
 init();

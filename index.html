@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; object-src 'none'; base-uri 'self';">
   <meta name="theme-color" content="#09090b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -76,9 +76,13 @@
       </nav>
 
       <div class="sidebar-footer">
+        <button id="syncNowDesktop" class="btn-ghost btn-sidebar" title="Синхронізувати з Google Sheet">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+          <span>Синхронізувати</span>
+        </button>
         <button id="openSettingsDesktop" class="btn-ghost btn-sidebar">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
-          <span>Безпека й бекапи</span>
+          <span>Безпека й синк</span>
         </button>
         <div class="storage-mini" id="storageMini">Локальна база активна</div>
       </div>
@@ -97,7 +101,10 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
             <input id="searchInput" type="search" placeholder="Пошук..." autocomplete="off">
           </div>
-          <button id="openSettingsMobile" class="icon-btn mobile-only" aria-label="Безпека і налаштування">
+          <button id="syncNowMobile" class="icon-btn mobile-only" aria-label="Синхронізувати" title="Синхронізувати">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+          </button>
+          <button id="openSettingsMobile" class="icon-btn mobile-only" aria-label="Безпека і синк">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
           </button>
         </div>
@@ -253,8 +260,20 @@
       <div class="modal-body settings-stack">
         <div class="status-card">
           <div class="status-card-title">Статус приватності</div>
-          <p>Нуль серверів, нуль аналітики, нуль зовнішніх запитів. Усі задачі й аудіонотатки лежать виключно в пам'яті цього пристрою (IndexedDB).</p>
+          <p id="privacyStatusText">Усі аудіонотатки завжди лежать локально в IndexedDB. За замовчуванням зовнішніх запитів немає.</p>
           <div class="storage-detail" id="storageDetail">Розрахунок пам'яті...</div>
+        </div>
+
+        <div class="setting-block">
+          <h3>Синхронізація з Google Sheet</h3>
+          <p class="muted">Приватний міст між обома iPhone, Mac і чатом Gemini. Аудіофайли лишаються локально на пристрої.</p>
+          <div id="syncStatusText" class="pin-status">Не підключено</div>
+          <input id="syncUrlInput" type="url" placeholder="Web app URL (із Google Apps Script)" autocomplete="off">
+          <input id="syncTokenInput" type="password" placeholder="Секретний токен (SECRET_TOKEN)" autocomplete="off">
+          <div class="inline-actions wrap">
+            <button type="button" id="saveSyncBtn" class="btn btn-primary btn-sm">Зберегти й синхронізувати</button>
+            <button type="button" id="disconnectSyncBtn" class="btn btn-ghost btn-sm hidden">Відключити</button>
+          </div>
         </div>
 
         <div class="setting-block">

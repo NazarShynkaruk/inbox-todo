@@ -1,4 +1,4 @@
-const CACHE_NAME = 'inbox-todo-v1';
+const CACHE_NAME = 'inbox-todo-v2';
 const ASSETS = [
   './',
   './index.html',
